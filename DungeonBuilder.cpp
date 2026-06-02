@@ -76,7 +76,7 @@ void DungeonBuilder::printMap() const {
 
 void DungeonBuilder::setStartRoom(int x, int y) {
     if (x >= 0 && x < width && y >= 0 && y < height && dungeon[y][x]) {
-        dungeon[y][x]->setDescription("Стартовая комната. Вы начали своё приключение здесь!");
+        dungeon[y][x]->setDescription("🏠 Стартовая комната. Вы начали своё приключение здесь!");
     }
 }
 

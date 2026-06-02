@@ -1,182 +1,232 @@
 #include "DungeonGenerator.h"
 #include "MonsterFactory.h"
-#include <set>
 #include <queue>
+#include <algorithm>
+#include <iostream>
 
-DungeonGenerator::DungeonGenerator(int w, int h, int rooms) 
-    : width(w), height(h), numberOfRooms(rooms) {
+DungeonGenerator::DungeonGenerator(int w, int h, int rooms, int minPath) 
+    : width(w), height(h), numberOfRooms(rooms), minPathLength(minPath) {
     std::random_device rd;
     gen = std::mt19937(rd());
 }
 
-// BFS проверка, можно ли дойти от start до target
-bool DungeonGenerator::isReachable(const std::vector<std::vector<bool>>& rooms, 
-                                    std::pair<int,int> start, 
-                                    std::pair<int,int> target) const {
-    if (!rooms[start.second][start.first] || !rooms[target.second][target.first]) {
-        return false;
-    }
-    
-    std::queue<std::pair<int,int>> q;
-    std::set<std::pair<int,int>> visited;
-    
-    q.push(start);
-    visited.insert(start);
-    
-    int dx[] = {1, -1, 0, 0};
-    int dy[] = {0, 0, 1, -1};
-    
-    while (!q.empty()) {
-        auto [x, y] = q.front();
-        q.pop();
-        
-        if (x == target.first && y == target.second) {
-            return true;
-        }
-        
-        for (int i = 0; i < 4; ++i) {
-            int nx = x + dx[i];
-            int ny = y + dy[i];
-            
-            if (nx >= 0 && nx < width && ny >= 0 && ny < height) {
-                if (rooms[ny][nx] && !visited.count({nx, ny})) {
-                    visited.insert({nx, ny});
-                    q.push({nx, ny});
-                }
-            }
-        }
-    }
-    
-    return false;
+bool DungeonGenerator::isPositionValid(int x, int y) const {
+    return x >= 0 && x < width && y >= 0 && y < height;
 }
 
-bool DungeonGenerator::hasAdjacentRoom(const std::vector<std::vector<bool>>& rooms, 
-                                        std::pair<int,int> pos) const {
-    int x = pos.first;
-    int y = pos.second;
+std::vector<std::pair<int,int>> DungeonGenerator::getNeighbors(int x, int y) {
+    std::vector<std::pair<int,int>> neighbors;
     
-    // Проверяем четырёх соседей
-    if (x > 0 && rooms[y][x-1]) return true;      // запад
-    if (x < width-1 && rooms[y][x+1]) return true; // восток
-    if (y > 0 && rooms[y-1][x]) return true;      // север
-    if (y < height-1 && rooms[y+1][x]) return true; // юг
+    if (x > 0) neighbors.push_back({x-1, y});
+    if (x < width-1) neighbors.push_back({x+1, y});
+    if (y > 0) neighbors.push_back({x, y-1});
+    if (y < height-1) neighbors.push_back({x, y+1});
     
-    return false;
+    std::shuffle(neighbors.begin(), neighbors.end(), gen);
+    
+    return neighbors;
+}
+
+int DungeonGenerator::calculateDistance(const RoomInfo& a, const RoomInfo& b) const {
+    return std::abs(a.x - b.x) + std::abs(a.y - b.y);
+}
+
+void DungeonGenerator::ensureMinPathLength() {
+    if (rooms.size() < 2) return;
+    
+    // Находим стартовую комнату (первую)
+    RoomInfo& startRoom = rooms[0];
+    
+    // Пытаемся найти комнату на нужном расстоянии
+    int bestIndex = -1;
+    int bestDistance = 0;
+    
+    for (size_t i = 1; i < rooms.size(); ++i) {
+        int dist = calculateDistance(startRoom, rooms[i]);
+        if (dist > bestDistance) {
+            bestDistance = dist;
+            bestIndex = i;
+        }
+    }
+    
+    // Если самой дальней комнаты недостаточно, добавляем комнаты для удлинения пути
+    while (bestDistance < minPathLength && rooms.size() < static_cast<size_t>(width * height)) {
+        // Находим комнату, от которой можно продолжить
+        int extensionIndex = bestIndex;
+        
+        // Пытаемся добавить комнату в том же направлении
+        int dx = rooms[bestIndex].x - startRoom.x;
+        int dy = rooms[bestIndex].y - startRoom.y;
+        
+        // Нормализуем направление
+        if (dx != 0) dx = dx > 0 ? 1 : -1;
+        if (dy != 0) dy = dy > 0 ? 1 : -1;
+        
+        int newX = rooms[bestIndex].x + dx;
+        int newY = rooms[bestIndex].y + dy;
+        
+        // Проверяем, можно ли добавить новую комнату
+        if (isPositionValid(newX, newY) && !roomMap[newY][newX]) {
+            RoomInfo newRoom = {newX, newY, {}};
+            rooms.push_back(newRoom);
+            roomMap[newY][newX] = true;
+            
+            // Устанавливаем соединения
+            rooms[bestIndex].connections.push_back({newX, newY});
+            rooms.back().connections.push_back({rooms[bestIndex].x, rooms[bestIndex].y});
+            
+            bestIndex = rooms.size() - 1;
+            bestDistance = calculateDistance(startRoom, rooms[bestIndex]);
+        } else {
+            // Пробуем другие направления
+            bool added = false;
+            auto neighbors = getNeighbors(rooms[bestIndex].x, rooms[bestIndex].y);
+            for (auto [nx, ny] : neighbors) {
+                if (!roomMap[ny][nx]) {
+                    RoomInfo newRoom = {nx, ny, {}};
+                    rooms.push_back(newRoom);
+                    roomMap[ny][nx] = true;
+                    
+                    rooms[bestIndex].connections.push_back({nx, ny});
+                    rooms.back().connections.push_back({rooms[bestIndex].x, rooms[bestIndex].y});
+                    
+                    bestIndex = rooms.size() - 1;
+                    bestDistance = calculateDistance(startRoom, rooms[bestIndex]);
+                    added = true;
+                    break;
+                }
+            }
+            if (!added) break;
+        }
+    }
+}
+
+void DungeonGenerator::growDungeon() {
+    rooms.clear();
+    roomMap.assign(height, std::vector<bool>(width, false));
+    
+    // Стартовая позиция (ближе к левому верхнему углу)
+    int startX = 1 + (std::rand() % (width / 2));
+    int startY = 1 + (std::rand() % (height / 2));
+    
+    rooms.push_back({startX, startY, {}});
+    roomMap[startY][startX] = true;
+    
+    while (static_cast<int>(rooms.size()) < numberOfRooms) {
+        bool added = false;
+        
+        std::vector<int> indices(rooms.size());
+        for (size_t i = 0; i < rooms.size(); ++i) indices[i] = i;
+        std::shuffle(indices.begin(), indices.end(), gen);
+        
+        for (int idx : indices) {
+            auto neighbors = getNeighbors(rooms[idx].x, rooms[idx].y);
+            
+            for (auto [nx, ny] : neighbors) {
+                if (!roomMap[ny][nx]) {
+                    RoomInfo newRoom = {nx, ny, {}};
+                    rooms.push_back(newRoom);
+                    roomMap[ny][nx] = true;
+                    
+                    rooms[idx].connections.push_back({nx, ny});
+                    rooms.back().connections.push_back({rooms[idx].x, rooms[idx].y});
+                    
+                    added = true;
+                    break;
+                }
+            }
+            
+            if (added) break;
+        }
+        
+        if (!added) break;
+    }
 }
 
 DungeonBuilder DungeonGenerator::generate() {
-    const int MAX_ATTEMPTS = 100;  // Защита от бесконечного цикла
+    const int MAX_ATTEMPTS = 20;
     
     for (int attempt = 0; attempt < MAX_ATTEMPTS; ++attempt) {
-        DungeonBuilder builder(width, height);
+        growDungeon();
         
-        std::uniform_int_distribution<> xDist(0, width - 1);
-        std::uniform_int_distribution<> yDist(0, height - 1);
-        std::uniform_int_distribution<> treasureDist(0, 100);
+        // Удлиняем путь при необходимости
+        if (calculateDistance(rooms[0], rooms[rooms.size() - 1]) < minPathLength) {
+            ensureMinPathLength();
+        }
         
-        std::set<std::pair<int, int>> usedPositions;
-        std::vector<std::vector<bool>> rooms(height, std::vector<bool>(width, false));
+        // Проверяем длину пути
+        int actualPathLength = calculateDistance(rooms[0], rooms[rooms.size() - 1]);
         
-        // Генерируем комнаты
-        for (int i = 0; i < numberOfRooms; ++i) {
-            int x, y;
-            do {
-                x = xDist(gen);
-                y = yDist(gen);
-            } while (usedPositions.count({x, y}) > 0);
+        if (actualPathLength >= minPathLength) {
+            // Строим подземелье
+            DungeonBuilder builder(width, height);
             
-            usedPositions.insert({x, y});
-            rooms[y][x] = true;
+            // Добавляем комнаты
+            for (const auto& roomInfo : rooms) {
+                auto room = std::make_unique<Room>(roomInfo.x, roomInfo.y);
+                
+                std::string desc = "Комната";
+                for (auto [cx, cy] : roomInfo.connections) {
+                    if (cx > roomInfo.x) desc += " →";
+                    else if (cx < roomInfo.x) desc += " ←";
+                    else if (cy > roomInfo.y) desc += " ↓";
+                    else if (cy < roomInfo.y) desc += " ↑";
+                }
+                room->setDescription(desc);
+                
+                builder.addRoom(roomInfo.x, roomInfo.y, std::move(room));
+            }
             
-            auto room = std::make_unique<Room>(x, y);
-            builder.addRoom(x, y, std::move(room));
-        }
-        
-        // Старт всегда в первой созданной комнате (0,0 если она существует)
-        std::pair<int,int> startPoint = {0, 0};
-        if (!rooms[0][0]) {
-            // Если стартовая клетка не комната, ищем ближайшую комнату к (0,0)
-            for (int y = 0; y < height; ++y) {
-                for (int x = 0; x < width; ++x) {
-                    if (rooms[y][x]) {
-                        startPoint = {x, y};
-                        break;
+            // Старт и выход
+            std::pair<int,int> startPoint = {rooms[0].x, rooms[0].y};
+            std::pair<int,int> exitPoint = {rooms[rooms.size() - 1].x, rooms[rooms.size() - 1].y};
+            
+            // Добавляем монстров и сокровища
+            std::uniform_int_distribution<> monsterDist(0, 100);
+            std::uniform_int_distribution<> treasureDist(0, 100);
+            
+            for (const auto& roomInfo : rooms) {
+                if (roomInfo.x == startPoint.first && roomInfo.y == startPoint.second) {
+                    continue;
+                }
+                
+                if (roomInfo.x == exitPoint.first && roomInfo.y == exitPoint.second) {
+                    builder.setExitInRoom(roomInfo.x, roomInfo.y);
+                    continue;
+                }
+                
+                if (monsterDist(gen) < 40) {
+                    int monsterCount = std::uniform_int_distribution<>(1, 2)(gen);
+                    for (int m = 0; m < monsterCount; ++m) {
+                        auto monster = MonsterFactory::createRandomMonster();
+                        builder.addMonsterToRoom(roomInfo.x, roomInfo.y, std::move(monster));
                     }
                 }
-                if (rooms[startPoint.second][startPoint.first]) break;
-            }
-        }
-        
-        // Выбираем случайную комнату для выхода
-        std::vector<std::pair<int,int>> possibleExits;
-        for (int y = 0; y < height; ++y) {
-            for (int x = 0; x < width; ++x) {
-                if (rooms[y][x] && (x != startPoint.first || y != startPoint.second)) {
-                    possibleExits.push_back({x, y});
+                
+                if (treasureDist(gen) < 25) {
+                    builder.setTreasureInRoom(roomInfo.x, roomInfo.y);
                 }
             }
+            
+            builder.setExitInRoom(exitPoint.first, exitPoint.second);
+            builder.setStartRoom(startPoint.first, startPoint.second);
+            
+            return builder;
         }
         
-        if (possibleExits.empty()) continue;  // Нет комнат для выхода
-        
-        std::uniform_int_distribution<> exitDist(0, possibleExits.size() - 1);
-        std::pair<int,int> exitPoint = possibleExits[exitDist(gen)];
-        
-        // ПРОВЕРКА: есть ли путь от старта до выхода?
-        // Проверяем связность И наличие выхода из стартовой комнаты
-        if (!isReachable(rooms, startPoint, exitPoint) || !hasAdjacentRoom(rooms, startPoint)) {
-    continue;  // Перегенерируем
-}
-        
-        // Успешно! Добавляем монстров, сокровища и выход
-        for (int y = 0; y < height; ++y) {
-            for (int x = 0; x < width; ++x) {
-                if (rooms[y][x]) {
-                    // Добавляем монстров (но не в стартовой комнате и не на выходе)
-                    if ((x != startPoint.first || y != startPoint.second) &&
-                        (x != exitPoint.first || y != exitPoint.second)) {
-                        
-                        std::uniform_int_distribution<> monsterDist(0, 100);
-                        if (monsterDist(gen) < 40) {
-                            int monsterCount = std::uniform_int_distribution<>(1, 2)(gen);
-                            for (int m = 0; m < monsterCount; ++m) {
-                                auto monster = MonsterFactory::createRandomMonster();
-                                builder.addMonsterToRoom(x, y, std::move(monster));
-                            }
-                        }
-                    }
-                    
-                    // Сокровища в 30% комнат (но не в стартовой)
-                    if ((x != startPoint.first || y != startPoint.second) && 
-                        treasureDist(gen) < 30) {
-                        builder.setTreasureInRoom(x, y);
-                    }
-                }
-            }
-        }
-        
-        // Устанавливаем выход
-        builder.setExitInRoom(exitPoint.first, exitPoint.second);
-        
-        // Устанавливаем стартовую комнату (0,0) или ближайшую
-        builder.setStartRoom(startPoint.first, startPoint.second);
-        
-        // Добавляем стартовое описание
-        if (rooms[0][0]) {
-            builder.setStartAtZero();
-        }
-        
-        return builder;
+        // Если путь слишком короткий, перегенерируем
+        rooms.clear();
+        roomMap.assign(height, std::vector<bool>(width, false));
     }
     
-    // Если не получилось сгенерировать связное подземелье за MAX_ATTEMPTS попыток
-    // Возвращаем простую связную структуру: 3 комнаты в ряд
+    // Fallback: создаём простой длинный коридор
     DungeonBuilder fallbackBuilder(width, height);
-    for (int i = 0; i < 3 && i < width; ++i) {
+    for (int i = 0; i < minPathLength && i < width; ++i) {
         auto room = std::make_unique<Room>(i, 0);
         fallbackBuilder.addRoom(i, 0, std::move(room));
-        if (i == 2) fallbackBuilder.setExitInRoom(i, 0);
+        if (i == minPathLength - 1) fallbackBuilder.setExitInRoom(i, 0);
     }
+    fallbackBuilder.setStartRoom(0, 0);
     
     return fallbackBuilder;
 }

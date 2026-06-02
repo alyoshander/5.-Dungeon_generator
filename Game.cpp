@@ -2,6 +2,7 @@
 #include "MonsterFactory.h"
 #include <iostream>
 #include <limits>
+#include <iomanip>
 
 Game::Game() 
     : playerX(0), playerY(0), playerHealth(150),  // было 100
@@ -17,6 +18,102 @@ Room* Game::getCurrentRoom() {
         return dungeon[playerY][playerX].get();
     }
     return nullptr;
+}
+
+void Game::printMap() const {
+    if (dungeon.empty() || dungeon[0].empty()) return;
+    
+    int height = dungeon.size();
+    int width = dungeon[0].size();
+    
+    // Функция получения символа для центра ячейки
+    auto getCenterSymbol = [&](int x, int y) -> std::string {
+        if (playerX == x && playerY == y) {
+            return "🧙";
+        } else if (dungeon[y][x] != nullptr) {
+            const auto& room = dungeon[y][x];
+            if (room->isExitRoom()) {
+                return "🚪";
+            } else if (room->hasTreasureRoom()) {
+                return "💰";
+            } else if (room->hasMonsters()) {
+                return "👾";
+            } else {
+                return "·";
+            }
+        } else {
+            return "█";
+        }
+    };
+    
+    // Верхняя граница всей карты
+    std::cout << "\n╔";
+    for (int x = 0; x < width; ++x) {
+        std::cout << "═══";
+        if (x < width - 1) std::cout << "╦";
+    }
+    std::cout << "╗\n";
+    
+    // Отрисовка строк карты
+    for (int y = 0; y < height; ++y) {
+        // Верхняя часть ячеек строки
+        std::cout << "║";
+        for (int x = 0; x < width; ++x) {
+            std::cout << "····";
+            if (x < width - 1) std::cout << "║";
+        }
+        std::cout << "║\n";
+        
+        // Средняя часть (с символом)
+        std::cout << "║";
+        for (int x = 0; x < width; ++x) {
+            std::string symbol = getCenterSymbol(x, y);
+            // Выравнивание: символ по центру 3 символов
+            if (symbol.length() == 1) {
+                std::cout << "·" << symbol << "·";
+            } else {
+                // Эмодзи занимают 2 символа, добавляем по краям точки
+                std::cout << "·" << symbol << "·";;
+            }
+            if (x < width - 1) std::cout << "║";
+        }
+        std::cout << "║\n";
+        
+        // Нижняя часть ячеек строки
+        std::cout << "║";
+        for (int x = 0; x < width; ++x) {
+            std::cout << "····";
+            if (x < width - 1) std::cout << "║";
+        }
+        std::cout << "║\n";
+        
+        // Разделитель между строками
+        if (y < height - 1) {
+            std::cout << "╠";
+            for (int x = 0; x < width; ++x) {
+                std::cout << "═══";
+                if (x < width - 1) std::cout << "╬";
+            }
+            std::cout << "╣\n";
+        }
+    }
+    
+    // Нижняя граница
+    std::cout << "╚";
+    for (int x = 0; x < width; ++x) {
+        std::cout << "═══";
+        if (x < width - 1) std::cout << "╩";
+    }
+    std::cout << "╝\n";
+    
+    // Легенда
+    std::cout << "\n📖 Легенда:\n";
+    std::cout << "  🧙 — Вы (герой)\n";
+    std::cout << "  🚪 — Выход\n";
+    std::cout << "  💰 — Сокровище\n";
+    std::cout << "  👾 — Монстры\n";
+    std::cout << "  · — Пустая комната\n";
+    std::cout << "  █ — Стена\n";
 }
 
 void Game::fight(Monster* monster) {
@@ -94,6 +191,7 @@ bool Game::checkVictory() {
 void Game::printStatus() const {
     std::cout << "\n❤️ " << playerHealth << "/100 HP | ⚔️ " << playerStrength 
               << " STR | ✨ " << playerExperience << " EXP | 💰 " << gold << " GOLD\n";
+    std::cout << "📍 Позиция: (" << playerX << ", " << playerY << ")\n";
 }
 
 bool Game::move(char direction) {
@@ -147,20 +245,25 @@ bool Game::move(char direction) {
 void Game::start() {
     std::cout << "\n=== ДОБРО ПОЖАЛОВАТЬ В ПОДЗЕМЕЛЬЕ ===\n";
     std::cout << "Управление: W(вверх), S(вниз), A(влево), D(вправо), Q(выход)\n";
-    std::cout << "Цель: найти выход (E) и выжить!\n";
-    std::cout << "💡 СОВЕТ: После каждого боя вы восстанавливаете HP!\n";
-    std::cout << "💡 СОВЕТ: Ищите сундуки (T) с сокровищами!\n\n";
-     
+    std::cout << "Цель: найти выход (🚪) и выжить!\n";
+    std::cout << "💡 После каждого боя вы восстанавливаете немного HP\n\n";
+    
     char input;
     bool gameRunning = true;
     
     while (gameRunning && playerHealth > 0) {
+        // ОТОБРАЖАЕМ КАРТУ ПЕРЕД КАЖДЫМ ХОДОМ
+        printMap();
+        
         printStatus();
         
         Room* current = getCurrentRoom();
-        if (current) current->enter();
+        if (current) {
+            std::cout << "\n📍 ";
+            current->enter();
+        }
         
-        std::cout << "\nВаш ход: ";
+        std::cout << "\n🎮 Ваш ход (W/A/S/D/Q): ";
         std::cin >> input;
         
         switch(input) {
@@ -176,7 +279,7 @@ void Game::start() {
                 gameRunning = false;
                 break;
             default:
-                std::cout << "Неверная команда!\n";
+                std::cout << "❌ Неверная команда! Используйте W,A,S,D или Q\n";
         }
     }
     

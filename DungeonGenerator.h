@@ -4,25 +4,32 @@
 #include "DungeonBuilder.h"
 #include <random>
 #include <memory>
-#include <queue>
-#include <set>
+#include <vector>
 
 class DungeonGenerator {
 private:
     int width;
     int height;
     int numberOfRooms;
+    int minPathLength;  // НОВОЕ: минимальная длина пути
     std::mt19937 gen;
     
-    // Новые методы для проверки связности
-    bool isReachable(const std::vector<std::vector<bool>>& rooms, 
-                     std::pair<int,int> start, 
-                     std::pair<int,int> target) const;
-    // Добавьте в private секцию класса DungeonGenerator:
-    bool hasAdjacentRoom(const std::vector<std::vector<bool>>& rooms, 
-                     std::pair<int,int> pos) const;
+    struct RoomInfo {
+        int x, y;
+        std::vector<std::pair<int,int>> connections;
+    };
+    
+    std::vector<RoomInfo> rooms;
+    std::vector<std::vector<bool>> roomMap;
+    
+    bool isPositionValid(int x, int y) const;
+    std::vector<std::pair<int,int>> getNeighbors(int x, int y);
+    void growDungeon();
+    int calculateDistance(const RoomInfo& a, const RoomInfo& b) const;
+    void ensureMinPathLength();
+    
 public:
-    DungeonGenerator(int w, int h, int rooms);
+    DungeonGenerator(int w, int h, int rooms, int minPath = 10);
     
     DungeonBuilder generate();
 };

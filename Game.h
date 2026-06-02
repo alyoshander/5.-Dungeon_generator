@@ -13,6 +13,9 @@ private:
     int playerStrength;
     int playerExperience;
     int gold;
+    int dungeonWidth, dungeonHeight;
+    
+    void printMap() const;  // НОВЫЙ МЕТОД
     
 public:
     Game();

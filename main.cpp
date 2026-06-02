@@ -10,8 +10,8 @@ int main() {
     std::cout << "=== ГЕНЕРАТОР ПОДЗЕМЕЛИЙ ===\n";
     std::cout << "Создаём случайное подземелье...\n\n";
     
-    // Генерируем подземелье 5x5 с 8 комнатами
-    DungeonGenerator generator(5, 5, 8);
+    // Генерируем подземелье 7x7 с 15 комнатами
+    DungeonGenerator generator(7, 7, 15, 10);
     DungeonBuilder builder = generator.generate();  // Нормально, если есть move constructor
     
     // Печатаем карту (не перемещает)
